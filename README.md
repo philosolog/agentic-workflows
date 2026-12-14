@@ -64,6 +64,38 @@ claude --plugin-dir <agentic-workflows>
 
 All skills set `disable-model-invocation: true`, so they run only when you invoke them.
 
+## Use from Codex or ChatGPT
+
+Build the OpenAI package from the playbook checkout:
+
+```sh
+python3 scripts/package_openai.py
+```
+
+The command writes a local plugin and an upload ZIP under `.openai-package/`.
+Each skill bundles the canonical playbook, so the installed copy works without
+access to this private repository. Rebuild after changing the playbook.
+
+For Codex CLI, run these commands from the playbook checkout, then start a new
+session in the target project:
+
+```sh
+codex plugin marketplace add .
+codex plugin add agentic-workflows@philosolog-workflows
+```
+
+In ChatGPT desktop, open this checkout as a project and install **Agentic
+Workflows** from the **Philosolog Workflows** marketplace. In ChatGPT web,
+upload `.openai-package/agentic-workflows.zip` from **Admin console → Plugins →
+Add → Upload plugin** if your workspace permits plugin uploads. See [OpenAI's
+plugin upload instructions](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt).
+
+Explicitly request one of the three skill names. In Codex, select it with the
+`$` skill picker. For example, “Use the numerical-experiment skill to compare
+plain and antithetic Monte Carlo on this integral.” Make the target project
+files available in ChatGPT before invoking a workflow. Git operations, Typst
+compilation, and trial commands need the relevant runtime and project access.
+
 ## Use from other agents
 
 Point the agent at the workflow file and tell it where the helpers are:

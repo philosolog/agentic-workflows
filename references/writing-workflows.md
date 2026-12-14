@@ -40,6 +40,12 @@ Write a helper in `scripts/` only for work that is mechanical and error-prone by
 
 Add `.claude/skills/<workflow-name>/SKILL.md` with `name`, `description`, `argument-hint` and `disable-model-invocation: true`. The body names the workflow file, templates and helpers through `${CLAUDE_SKILL_DIR}/../../..`, restates the few rules that must never be skipped, and stays under 40 lines. It copies no steps from the workflow.
 
+
+Run `python3 scripts/package_openai.py` to build matching Codex and ChatGPT
+skills. The packager uses each workflow filename and the corresponding Claude
+skill description. Add any new Python helper needed at runtime to the
+packager's helper list.
+
 ## Tests and checks
 
 - Add unit tests for every helper in `tests/`, covering the passing case and each kind of problem it reports.

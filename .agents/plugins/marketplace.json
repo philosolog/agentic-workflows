@@ -1,0 +1,20 @@
+{
+  "name": "philosolog-workflows",
+  "interface": {
+    "displayName": "Philosolog Workflows"
+  },
+  "plugins": [
+    {
+      "name": "agentic-workflows",
+      "source": {
+        "source": "local",
+        "path": "./.openai-package/agentic-workflows"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
