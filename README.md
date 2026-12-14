@@ -72,7 +72,8 @@ Build the OpenAI package from the playbook checkout:
 python3 scripts/package_openai.py
 ```
 
-The command writes a local plugin and an upload ZIP under `.openai-package/`.
+The command writes a local plugin and plugin ZIP under `.openai-package/`,
+plus individual upload archives under `.openai-package/skills/`.
 Each skill bundles the canonical playbook, so the installed copy works without
 access to this private repository. Rebuild after changing the playbook.
 
@@ -89,6 +90,10 @@ Workflows** from the **Philosolog Workflows** marketplace. In ChatGPT web,
 upload `.openai-package/agentic-workflows.zip` from **Admin console → Plugins →
 Add → Upload plugin** if your workspace permits plugin uploads. See [OpenAI's
 plugin upload instructions](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt).
+For personal skills, upload the individual ZIPs from **Plugins → Skills →
+Add skill → Upload from your computer**. If ChatGPT cannot access the bundled
+Python files directly, the skills include Markdown copies with hashes for
+reconstructing the same scripts in the execution sandbox.
 
 Explicitly request one of the three skill names. In Codex, select it with the
 `$` skill picker. For example, “Use the numerical-experiment skill to compare
