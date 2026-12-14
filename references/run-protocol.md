@@ -75,3 +75,4 @@ All commands take the plan path and an optional `--runs DIR` (default: `runs/` b
 | `trials.py check PLAN [--complete]` | Exit 0 when records are consistent with the plan; with `--complete`, also require every trial to be `ok` |
 | `trials.py summary PLAN [--metric M] [--group-by P] [--format md\|csv\|json] [--out FILE]` | Per-group n, mean, sample sd, sem, min, median, and max of `ok` trials. Groups default to the parameters that vary |
 | `trials.py export PLAN [--out FILE]` | One CSV row per planned trial, for plotting |
+| `trials.py env [--package P,...] [--tool T,...] [--cwd DIR] [--out FILE]` | JSON snapshot of the interpreter, platform, named package and tool versions, thread-count variables, lockfile hashes, and revision. Run it under the same interpreter as the trials; see [Python environments](python-environments.md) |

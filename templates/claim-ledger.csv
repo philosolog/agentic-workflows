@@ -1,0 +1,2 @@
+id,claim,scope,evidence,check,status,notes
+C1,"<one finding, stated so that it could be wrong>","<problem sizes, parameter ranges, data, assumptions>","<path/relative/to/project/root#anchor>; <second path>","<how the evidence shows the claim: which number, row, or figure>",proposed,

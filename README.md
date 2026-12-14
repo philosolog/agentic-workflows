@@ -6,7 +6,9 @@ Private playbook for recurring software and numerical research tasks. Open the t
 | --- | --- |
 | [Repository checkpoint](workflows/repository-checkpoint.md) | Review pending changes, run relevant checks, or publish a verified checkpoint. |
 | [Numerical experiment](workflows/numerical-experiment.md) | Reproduce a result or compare numerical methods under a shared protocol. |
+| [Research write-up](workflows/research-writeup.md) | Turn finished experiments or derivations into a note, report, or paper (Typst by default), with every finding tied to checked evidence. |
 | [Experiment record](templates/experiment-record.md) | Record enough detail to rerun an experiment and interpret its outcome. |
+| [Claim ledger](templates/claim-ledger.csv) | List the findings a write-up states, with their evidence and the check behind each. |
 
 Example prompt: “Use the numerical experiment workflow to compare these two samplers. Work in the current project and record the exact run commands.”
 
@@ -20,8 +22,13 @@ The Markdown under `workflows/`, `references/` and `templates/` is the single so
 | --- | --- |
 | `workflows/*.md` | The workflows. Each stage lists its inputs, what to do, the output it leaves, and the check that lets the workflow advance. |
 | `references/run-protocol.md` | Plan file format, per-run record fields, and resume rules used by the numerical workflow. |
+| `references/python-environments.md` | Toolchains, `uv`, recording the environment, and sources of run-to-run variation. |
+| `references/commit-messages.md` | How the checkpoint workflow splits and words commits. |
+| `references/writing-workflows.md` | How to add a workflow, helper, entry point and tests to this repository. |
 | `templates/experiment-record.md` | Record to copy into each experiment directory and fill in stage by stage. |
-| `scripts/trials.py` | Standard-library helper that plans, runs, resumes, checks, exports and summarizes trials. |
+| `templates/claim-ledger.csv` | Ledger to copy into each write-up directory. |
+| `scripts/trials.py` | Standard-library helper that plans, runs, resumes, checks, exports and summarizes trials, and snapshots the environment. |
+| `scripts/claims.py` | Checks a claim ledger, and the claims a Typst or LaTeX document cites, against the evidence files. |
 | `scripts/checkpoint.py` | Read-only report of a repository's pending changes, with flags for likely credentials and local artifacts. |
 | `.claude/skills/*/SKILL.md` | Thin Claude Code entry points. They name the workflow to read and add no workflow logic. |
 | `.claude-plugin/plugin.json` | Lets the same skills load as a plugin. |
@@ -41,6 +48,7 @@ Then invoke a workflow:
 ```text
 /numerical-experiment compare plain and antithetic Monte Carlo on the test integral
 /repository-checkpoint the changes for the sampler comparison
+/research-writeup a 3-page Typst note for my advisor on the sampler comparison
 ```
 
 `--add-dir` loads skills from `<agentic-workflows>/.claude/skills/` and gives the session read access to the playbook. Inside a running session, `/add-dir <agentic-workflows>` does the same; run `/reload-skills` if the commands do not appear. If the target project has a skill with the same name, Claude Code prefixes the added one, for example `/agentic-workflows:numerical-experiment`.
@@ -51,9 +59,10 @@ Alternatively, load the checkout as a plugin for one session. The commands are t
 claude --plugin-dir <agentic-workflows>
 # /agentic-workflows:numerical-experiment ...
 # /agentic-workflows:repository-checkpoint ...
+# /agentic-workflows:research-writeup ...
 ```
 
-Both skills set `disable-model-invocation: true`, so they run only when you invoke them.
+All skills set `disable-model-invocation: true`, so they run only when you invoke them.
 
 ## Use from other agents
 
@@ -66,6 +75,7 @@ The helpers use only the Python 3 standard library (tested with Python 3.11 to 3
 ```sh
 python3 <agentic-workflows>/scripts/trials.py --help
 python3 <agentic-workflows>/scripts/checkpoint.py --repo .
+python3 <agentic-workflows>/scripts/claims.py check writeup/<slug>/claims.csv --doc writeup/<slug>/main.typ
 ```
 
 ## Checks for this repository
@@ -74,3 +84,9 @@ python3 <agentic-workflows>/scripts/checkpoint.py --repo .
 python3 -m unittest discover -s tests
 claude plugin validate .
 ```
+
+To add a workflow, follow [Writing a new workflow](references/writing-workflows.md).
+
+## Credits
+
+The research write-up workflow, the claim ledger, the commit-message guidance, the Python environment guidance, and the guide to writing workflows were prompted by ideas in [johanvx/agentic](https://github.com/johanvx/agentic). That repository has no license, so nothing is copied from it; the text and code here are original.

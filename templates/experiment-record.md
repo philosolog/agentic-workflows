@@ -16,7 +16,7 @@ Copy this file to `EXP/record.md` in the target project and fill it in stage by 
 - Revision and environment:
   - Commit (`git rev-parse HEAD`):
   - Tracked files modified? (`git status --porcelain`; diff saved to):
-  - Interpreter and key packages:
+  - Interpreter and key packages (`trials env ... --out EXP/environment.json`):
   - Hardware, if it affects the metric:
 - Input checksums:
 - Commands:
@@ -51,6 +51,15 @@ Copy this file to `EXP/record.md` in the target project and fill it in stage by 
 
 - What the result supports:
 - What remains uncertain:
+
+## Corrections
+
+One entry per error found after an output was produced. Write `none` if there were none.
+
+- Error:
+  - Cause:
+  - Affected outputs:
+  - Recomputed? (command and date):
 
 ## Checkpoint
 

@@ -22,7 +22,8 @@ def frontmatter(text: str) -> dict:
 class EntryPointTest(unittest.TestCase):
     def test_skills_reference_existing_playbook_files(self):
         skills = sorted(p for p in SKILLS.iterdir() if p.is_dir())
-        self.assertEqual([p.name for p in skills], ["numerical-experiment", "repository-checkpoint"])
+        self.assertEqual([p.name for p in skills],
+                         ["numerical-experiment", "repository-checkpoint", "research-writeup"])
         for skill in skills:
             text = (skill / "SKILL.md").read_text()
             meta = frontmatter(text)
@@ -35,15 +36,37 @@ class EntryPointTest(unittest.TestCase):
                 self.assertTrue((skill / ref).resolve().exists(), f"{skill.name}: {ref} missing")
             self.assertLess(len(text.splitlines()), 40, "entry points stay thin")
 
+    STAGES = {
+        "numerical-experiment": ["1. Intake", "2. Plan", "3. Smoke test", "4. Run and resume",
+                                 "5. Review", "6. Checkpoint"],
+        "repository-checkpoint": ["1. Scope", "2. Inspect", "3. Verify",
+                                  "4. Publish (only if authorized)", "5. Report"],
+        "research-writeup": ["1. Scope", "2. Claims", "3. Outline", "4. Draft", "5. Review",
+                             "6. Checkpoint"],
+    }
+
+    # The checkpoint workflow's stages are short prose, not the Inputs/Output/Advance form.
+    SHORT_FORM = {"repository-checkpoint"}
+
     def test_workflow_stages_state_inputs_outputs_and_checks(self):
-        text = (ROOT / "workflows" / "numerical-experiment.md").read_text()
-        stages = re.split(r"^## ", text, flags=re.M)[1:]
-        self.assertEqual([s.split("\n")[0] for s in stages],
-                         ["1. Intake", "2. Plan", "3. Smoke test", "4. Run and resume",
-                          "5. Review", "6. Checkpoint"])
-        for stage in stages:
-            for label in ("**Inputs.**", "**Output.**", "**Advance when**"):
-                self.assertIn(label, stage)
+        workflows = sorted(p.stem for p in (ROOT / "workflows").glob("*.md"))
+        self.assertEqual(workflows, sorted(self.STAGES))
+        for name, expected in self.STAGES.items():
+            text = (ROOT / "workflows" / f"{name}.md").read_text()
+            stages = re.split(r"^## ", text, flags=re.M)[1:]
+            self.assertTrue(stages, name)
+            if expected is not None:
+                self.assertEqual([s.split("\n")[0] for s in stages], expected)
+            if name in self.SHORT_FORM:
+                continue
+            for stage in stages:
+                head = stage.split("\n")[0]
+                for label in ("**Inputs.**", "**Output.**", "**Advance when**"):
+                    self.assertIn(label, stage, f"{name}: {head} lacks {label}")
+
+    def test_every_skill_has_a_workflow(self):
+        for skill in (p for p in SKILLS.iterdir() if p.is_dir()):
+            self.assertTrue((ROOT / "workflows" / f"{skill.name}.md").exists(), skill.name)
 
     def test_relative_links_resolve(self):
         for md in list(ROOT.glob("*.md")) + list(ROOT.glob("*/*.md")):

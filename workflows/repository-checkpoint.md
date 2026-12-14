@@ -23,8 +23,9 @@ Each stage lists its inputs, its output, and the check that lets the workflow ad
 1. Inspect tracked changes (`git diff`, `git diff --staged`) and untracked files. The report lists staged, modified, untracked, and conflicted paths, and folds directories with many files into one line; add `--full` to list every path.
 2. Review what will be staged for credentials and local artifacts. The report flags file names that look like credentials, secret-like strings (it names the pattern and line, never the value), local artifacts such as `__pycache__`, and large files. Treat flags as prompts to look, not as proof either way.
 3. Classify every changed or untracked path as in scope, out of scope, or needing the user's decision. Leave out-of-scope changes alone, including unrelated local edits.
+4. If the in-scope changes are more than one logical change, propose an ordered list of commits, each with its paths and subject line. [Commit messages and commit boundaries](../references/commit-messages.md) says how to tell and how to order them.
 
-**Output.** The report, plus the classification.
+**Output.** The report, plus the classification and, for several logical changes, the commit plan.
 
 **Advance when** every path in the report has a classification and each flagged path is either excluded or explained.
 
@@ -42,7 +43,7 @@ Each stage lists its inputs, its output, and the check that lets the workflow ad
 
 **Inputs.** The user's explicit approval for this commit or push. Approval for an earlier checkpoint does not carry over.
 
-**Do.** Stage the matching in-scope files by explicit path (not `git add -A`) and commit them with a message that describes the change. Push to the intended branch and compare its remote commit with the local commit (`git rev-parse HEAD` against `git ls-remote <remote> <branch>`).
+**Do.** Stage the matching in-scope files by explicit path (not `git add -A`) and commit them with a message written from the staged diff, following [commit messages and commit boundaries](../references/commit-messages.md). For a commit plan, make the commits in order and run the checks after each. Push to the intended branch and compare its remote commit with the local commit (`git rev-parse HEAD` against `git ls-remote <remote> <branch>`).
 
 **Output.** The commit hash and the remote branch that has it.
 

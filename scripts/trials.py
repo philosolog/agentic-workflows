@@ -6,7 +6,7 @@ references/run-protocol.md. Run it from the target project's root, for example:
 
     python3 <agentic-workflows>/scripts/trials.py status experiments/<id>/plan.json
 
-Subcommands: grid, run, status, check, export, summary.
+Subcommands: grid, run, status, check, export, summary, env.
 """
 
 from __future__ import annotations
@@ -581,6 +581,69 @@ def cmd_grid(args) -> int:
     return 0
 
 
+LOCKFILES = ["uv.lock", "pyproject.toml", "requirements.txt", "requirements-lock.txt", "poetry.lock",
+             "Pipfile.lock", "pixi.lock", "environment.yml", "conda-lock.yml"]
+THREAD_VARS = ["OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+               "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS", "PYTHONHASHSEED"]
+
+
+def _tool_version(name: str):
+    import shutil
+    if not shutil.which(name):
+        return None
+    try:
+        out = subprocess.run([name, "--version"], capture_output=True, text=True, timeout=10)
+        return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else ""
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def environment_snapshot(cwd: Path, packages: list[str], tools: list[str]) -> dict:
+    import importlib.metadata as md
+    import platform
+    versions = {}
+    for name in packages:
+        try:
+            versions[name] = md.version(name)
+        except md.PackageNotFoundError:
+            versions[name] = None
+    lockfiles = {}
+    for name in LOCKFILES:
+        path = cwd / name
+        if path.is_file():
+            lockfiles[name] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return {
+        "created_at": now_utc(),
+        "python": {"version": platform.python_version(),
+                   "implementation": platform.python_implementation(),
+                   "virtualenv": sys.prefix != sys.base_prefix},
+        "platform": {"system": platform.system(), "release": platform.release(),
+                     "machine": platform.machine(), "cpu_count": os.cpu_count()},
+        "packages": versions,
+        "tools": {name: _tool_version(name) for name in tools},
+        "thread_env": {name: os.environ.get(name) for name in THREAD_VARS},
+        "lockfiles": lockfiles,
+        "revision": git_revision(cwd),
+    }
+
+
+def cmd_env(args) -> int:
+    packages = [x.strip() for item in (args.package or []) for x in item.split(",") if x.strip()]
+    tools = [x.strip() for item in (args.tool or []) for x in item.split(",") if x.strip()]
+    snap = environment_snapshot(Path(args.cwd or "."), packages, tools)
+    text = json.dumps(snap, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text)
+        print(f"wrote {args.out}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    missing = [k for k, v in snap["packages"].items() if v is None]
+    if missing:
+        print(f"not installed for this interpreter: {', '.join(missing)}", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -622,6 +685,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = with_plan(sub.add_parser("export", help="write one CSV row per planned trial"))
     p.add_argument("--out")
     p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("env", help="snapshot the interpreter, packages, tools, and revision as JSON")
+    p.add_argument("--package", action="append",
+                   help="distribution name(s) to record, comma-separated or repeated (e.g. numpy,scipy)")
+    p.add_argument("--tool", action="append", help="command(s) whose --version to record (e.g. uv,typst)")
+    p.add_argument("--cwd", help="project root for the revision and lockfiles (default: .)")
+    p.add_argument("--out", help="write JSON here instead of stdout")
+    p.set_defaults(func=cmd_env)
 
     p = with_plan(sub.add_parser("summary", help="per-group statistics of ok trials"))
     p.add_argument("--metric", action="append", help="metric to summarize (default: all)")

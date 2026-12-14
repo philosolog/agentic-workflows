@@ -150,5 +150,26 @@ class TrialsTest(unittest.TestCase):
         self.assertIn("unknown placeholder", res.stderr)
 
 
+    def test_env_snapshot_records_interpreter_and_missing_packages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "environment.json"
+            (Path(tmp) / "uv.lock").write_text("lock\n")
+            proc = subprocess.run([sys.executable, str(TRIALS), "env", "--package",
+                                   "aw-no-such-package,pip", "--tool", "aw-no-such-tool",
+                                   "--cwd", tmp, "--out", str(out)],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            snap = json.loads(out.read_text())
+            for key in ("created_at", "python", "platform", "packages", "tools", "thread_env",
+                        "lockfiles", "revision"):
+                self.assertIn(key, snap)
+            self.assertEqual(snap["python"]["version"], sys.version.split()[0])
+            self.assertIsNone(snap["packages"]["aw-no-such-package"])
+            self.assertIsNone(snap["tools"]["aw-no-such-tool"])
+            self.assertEqual(snap["lockfiles"]["uv.lock"],
+                             "sha256:" + hashlib.sha256(b"lock\n").hexdigest())
+            self.assertIn("not installed", proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

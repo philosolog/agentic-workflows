@@ -10,3 +10,4 @@
 - Keep `scripts/` to the Python standard library so the helpers run in any target project.
 - Never add experiment outputs, credentials, private datasets, or transcripts to this repository.
 - Run `python3 -m unittest discover -s tests` after changing `scripts/`, `.claude/`, or workflow stage headings.
+- Follow `references/writing-workflows.md` when adding a workflow, helper, or entry point.

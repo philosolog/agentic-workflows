@@ -32,7 +32,7 @@ Conventions used below:
 **Do.**
 
 1. Record the code revision (`git rev-parse HEAD`) and whether tracked files are modified (`git status --porcelain`). Prefer a clean revision. If you must run with local changes, save the diff (`git diff > EXP/code.diff`).
-2. Record the environment: interpreter and key package versions, and hardware when it affects the metric.
+2. Record the environment with `trials env --package <key packages> --out EXP/environment.json`, run under the same interpreter as the trials. Add the hardware when it affects the metric. [Python environments for reproducible runs](../references/python-environments.md) covers toolchains, `uv`, and sources of run-to-run variation such as thread counts.
 3. Record the input data version and preprocessing: paths, versions, and checksums (`sha256sum <file>`) for files that could change.
 4. Write the trial command as an argv template with `{seed}`, `{trial_id}`, and parameter placeholders. The command must print a JSON object of metrics as its last stdout line. Wrap the project's code in a small script if it does not do that already. Use matching inputs and budgets for paired comparisons: every arm gets the same seeds and sizes.
 5. List the expected outputs: the metric names every successful trial must report, and any files a trial writes.
@@ -44,7 +44,7 @@ Conventions used below:
      --param method=baseline,candidate --seeds 0:10 --expect <metric> --timeout 600 --out EXP/plan.json
    ```
 
-**Output.** `EXP/plan.json`, `EXP/smoke/plan.json`, and the Plan section of the record.
+**Output.** `EXP/plan.json`, `EXP/smoke/plan.json`, `EXP/environment.json`, and the Plan section of the record.
 
 **Advance when** `trials run EXP/plan.json --dry-run` prints every trial with a fully expanded command, `trials status EXP/plan.json` shows every trial pending, and the record names the revision, environment, inputs, command, seeds, expected outputs, and failure definition.
 
@@ -71,7 +71,7 @@ Conventions used below:
 1. Run `trials run EXP/plan.json`. Each trial writes `EXP/runs/<trial_id>.json` atomically, plus a log and an artifact directory. These per-run records are the raw results; keep them.
 2. To resume after an interruption, run the same command again. Trials with an `ok` record are skipped and their files are not touched. Pending trials run. Failed trials rerun only with `--retry-failed`, after you understand the cause. A trial interrupted mid-run has no record and counts as pending.
 3. If `trials run` refuses because records are stale (the plan changed after they were written) or corrupt, stop. Restore the plan, or ask the user before moving those records aside. Never delete completed records to make a run go through.
-4. Record every failure and its cause in the record. Respect the stopping rule: do not add seeds or trials after seeing results unless the rule set in stage 1 says so.
+4. Record every failure and its cause in the record. When you find that an earlier output was wrong, add it to the record's Corrections section: the error, its cause, the affected outputs, and whether they were recomputed. Respect the stopping rule: do not add seeds or trials after seeing results unless the rule set in stage 1 says so.
 
 **Output.** `EXP/runs/` with one record and one log per attempted trial.
 
@@ -96,7 +96,7 @@ Conventions used below:
 
 **Output.** `EXP/summary.md`, `EXP/results.csv`, the figure, and the Results and Interpretation sections of the record.
 
-**Advance when** every number in the record traces to a command in the record and a file in `EXP/runs/`, and the record lists the open questions.
+**Advance when** every number in the record traces to a command in the record and a file in `EXP/runs/`, and the record lists the open questions. To turn the results into a note, report, or paper, continue with the [research write-up](research-writeup.md) workflow.
 
 ## 6. Checkpoint
 
