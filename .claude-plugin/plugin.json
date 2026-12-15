@@ -1,6 +1,6 @@
 {
   "name": "agentic-workflows",
-  "description": "Personal playbook: reproducible numerical experiments and repository checkpoints",
+  "description": "Personal playbook: reproducible numerical experiments, repository checkpoints, research write-ups and practice-exam grading",
   "version": "0.1.0",
   "author": {
     "name": "philosolog"

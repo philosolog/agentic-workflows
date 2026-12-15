@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = ROOT / ".openai-package"
 POLICY = "policy:\n  products: [CHAT, CODEX]\n  allow_implicit_invocation: false\n"
-HELPERS = ("checkpoint.py", "claims.py", "trials.py")
+HELPERS = ("checkpoint.py", "claims.py", "exams.py", "trials.py")
 
 
 def package_files():
@@ -18,7 +18,7 @@ def package_files():
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name": claude["name"],
         "version": "0.1.1",
-        "description": "Private workflows for repository checkpoints, numerical experiments, and research write-ups.",
+        "description": "Private workflows for repository checkpoints, numerical experiments, research write-ups, and practice-exam grading.",
     }
     files = {"plugin.json": json.dumps(manifest, indent=2).encode() + b"\n"}
     resources = [

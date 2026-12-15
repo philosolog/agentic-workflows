@@ -7,6 +7,7 @@ Private playbook for recurring software and numerical research tasks. Open the t
 | [Repository checkpoint](workflows/repository-checkpoint.md) | Review pending changes, run relevant checks, or publish a verified checkpoint. |
 | [Numerical experiment](workflows/numerical-experiment.md) | Reproduce a result or compare numerical methods under a shared protocol. |
 | [Research write-up](workflows/research-writeup.md) | Turn finished experiments or derivations into a note, report, or paper (Typst by default), with every finding tied to checked evidence. |
+| [Exam grader](workflows/exam-grader.md) | Sit a past or practice exam cold, have fresh graders mark it blind against the official solution, and turn misses into spaced re-attempts. |
 | [Experiment record](templates/experiment-record.md) | Record enough detail to rerun an experiment and interpret its outcome. |
 | [Claim ledger](templates/claim-ledger.csv) | List the findings a write-up states, with their evidence and the check behind each. |
 
@@ -24,11 +25,14 @@ The Markdown under `workflows/`, `references/` and `templates/` is the single so
 | `references/run-protocol.md` | Plan file format, per-run record fields, and resume rules used by the numerical workflow. |
 | `references/python-environments.md` | Toolchains, `uv`, recording the environment, and sources of run-to-run variation. |
 | `references/commit-messages.md` | How the checkpoint workflow splits and words commits. |
+| `references/exam-grading-evidence.md` | The learning-science and LLM-grading findings behind each exam grader rule, with sources. |
 | `references/writing-workflows.md` | How to add a workflow, helper, entry point and tests to this repository. |
 | `templates/experiment-record.md` | Record to copy into each experiment directory and fill in stage by stage. |
 | `templates/claim-ledger.csv` | Ledger to copy into each write-up directory. |
+| `templates/exam-meta.csv`, `exam-grades.csv`, `error-log.csv`, `grader-prompt.md` | Files the exam grader copies into each exam directory, and the prompt every grader receives. |
 | `scripts/trials.py` | Standard-library helper that plans, runs, resumes, checks, exports and summarizes trials, and snapshots the environment. |
 | `scripts/claims.py` | Checks a claim ledger, and the claims a Typst or LaTeX document cites, against the evidence files. |
+| `scripts/exams.py` | Checks each exam stage, builds blinded grader packets, combines grader scores, tracks confidence calibration, and lists due re-attempts. |
 | `scripts/checkpoint.py` | Read-only report of a repository's pending changes, with flags for likely credentials and local artifacts. |
 | `.claude/skills/*/SKILL.md` | Thin Claude Code entry points. They name the workflow to read and add no workflow logic. |
 | `.claude-plugin/plugin.json` | Lets the same skills load as a plugin. |
@@ -49,6 +53,7 @@ Then invoke a workflow:
 /numerical-experiment compare plain and antithetic Monte Carlo on the test integral
 /repository-checkpoint the changes for the sampler comparison
 /research-writeup a 3-page Typst note for my advisor on the sampler comparison
+/exam-grader CS 177 2025 practice final
 ```
 
 `--add-dir` loads skills from `<agentic-workflows>/.claude/skills/` and gives the session read access to the playbook. Inside a running session, `/add-dir <agentic-workflows>` does the same; run `/reload-skills` if the commands do not appear. If the target project has a skill with the same name, Claude Code prefixes the added one, for example `/agentic-workflows:numerical-experiment`.
@@ -60,6 +65,7 @@ claude --plugin-dir <agentic-workflows>
 # /agentic-workflows:numerical-experiment ...
 # /agentic-workflows:repository-checkpoint ...
 # /agentic-workflows:research-writeup ...
+# /agentic-workflows:exam-grader ...
 ```
 
 All skills set `disable-model-invocation: true`, so they run only when you invoke them.
@@ -95,7 +101,7 @@ Add skill → Upload from your computer**. If ChatGPT cannot access the bundled
 Python files directly, the skills include Markdown copies with hashes for
 reconstructing the same scripts in the execution sandbox.
 
-Explicitly request one of the three skill names. In Codex, select it with the
+Explicitly request one of the four skill names. In Codex, select it with the
 `$` skill picker. For example, “Use the numerical-experiment skill to compare
 plain and antithetic Monte Carlo on this integral.” Make the target project
 files available in ChatGPT before invoking a workflow. Git operations, Typst
