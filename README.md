@@ -9,6 +9,11 @@ Private playbook for recurring software and numerical research tasks. Open the t
 | [Research write-up](workflows/research-writeup.md) | Turn finished experiments or derivations into a note, report, or paper (Typst by default), with every finding tied to checked evidence. |
 | [Scientific poster](workflows/scientific-poster.md) | Prepare a research poster and verify its final dimensions and evidence. |
 | [Scientific presentation](workflows/scientific-presentation.md) | Build a timed talk with speaker notes and checked claims. |
+| [Paper](workflows/paper.md) | Resume a research manuscript from its first unresolved question through evidence review and a submission audit. |
+| [Scientific writing](workflows/scientific-writing.md) | Edit technical prose while preserving mathematical meaning, qualifications and citations. |
+| [Commit writing](workflows/commit-writing.md) | Draft Git messages and logical commit splits from the actual diff without changing the index. |
+| [tmux](workflows/tmux.md) | Inspect a specific terminal pane or monitor an authorized long-running job safely. |
+| [uv](workflows/uv.md) | Run Python projects and standalone scripts reproducibly with uv and controlled lockfile changes. |
 | [Exam grader](workflows/exam-grader.md) | Sit a past or practice exam cold, have fresh graders mark it blind against the official solution, and turn misses into spaced re-attempts. |
 | [Experiment record](templates/experiment-record.md) | Record enough detail to rerun an experiment and interpret its outcome. |
 | [Claim ledger](templates/claim-ledger.csv) | List the findings a write-up states, with their evidence and the check behind each. |
@@ -54,6 +59,11 @@ Then invoke a workflow:
 ```text
 /numerical-experiment compare plain and antithetic Monte Carlo on the test integral
 /repository-checkpoint the changes for the sampler comparison
+/paper resume the convergence paper from existing proofs
+/scientific-writing tighten the abstract without changing the theorem
+/commit-writing split the sampler and documentation changes
+/tmux inspect the named training pane without interrupting it
+/uv run the locked test suite without updating dependencies
 /scientific-poster A0 portrait from the verified regression results
 /scientific-presentation 10-minute group talk including 2 minutes for questions
 /research-writeup a 3-page Typst note for my advisor on the sampler comparison
@@ -105,7 +115,7 @@ Add skill → Upload from your computer**. If ChatGPT cannot access the bundled
 Python files directly, the skills include Markdown copies with hashes for
 reconstructing the same scripts in the execution sandbox.
 
-Explicitly request one of the six skill names. In Codex, select it with the
+Explicitly request a skill by name. In Codex, select it with the
 `$` skill picker. For example, “Use the numerical-experiment skill to compare
 plain and antithetic Monte Carlo on this integral.” Make the target project
 files available in ChatGPT before invoking a workflow. Git operations, Typst
