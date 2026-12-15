@@ -18,7 +18,7 @@ def package_files():
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name": claude["name"],
         "version": "0.1.1",
-        "description": "Private workflows for repository checkpoints, numerical experiments, research write-ups, and practice-exam grading.",
+        "description": "Private workflows for repository checkpoints, numerical experiments, research write-ups, posters, talks, and practice-exam grading.",
     }
     files = {"plugin.json": json.dumps(manifest, indent=2).encode() + b"\n"}
     resources = [

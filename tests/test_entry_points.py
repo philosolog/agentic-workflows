@@ -23,7 +23,8 @@ class EntryPointTest(unittest.TestCase):
     def test_skills_reference_existing_playbook_files(self):
         skills = sorted(p for p in SKILLS.iterdir() if p.is_dir())
         self.assertEqual([p.name for p in skills],
-                         ["exam-grader", "numerical-experiment", "repository-checkpoint", "research-writeup"])
+                         ["exam-grader", "numerical-experiment", "repository-checkpoint", "research-writeup",
+                          "scientific-poster", "scientific-presentation"])
         for skill in skills:
             text = (skill / "SKILL.md").read_text()
             meta = frontmatter(text)
@@ -37,6 +38,8 @@ class EntryPointTest(unittest.TestCase):
             self.assertLess(len(text.splitlines()), 40, "entry points stay thin")
 
     STAGES = {
+        "scientific-poster": ["1. Brief", "2. Evidence", "3. Compose", "4. Review", "5. Checkpoint"],
+        "scientific-presentation": ["1. Brief", "2. Evidence", "3. Compose", "4. Review", "5. Checkpoint"],
         "exam-grader": ["1. Set up", "2. Attempt", "3. Transcribe", "4. Grade", "5. Review",
                         "6. Schedule", "7. Checkpoint"],
         "numerical-experiment": ["1. Intake", "2. Plan", "3. Smoke test", "4. Run and resume",

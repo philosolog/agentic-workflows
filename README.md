@@ -7,6 +7,8 @@ Private playbook for recurring software and numerical research tasks. Open the t
 | [Repository checkpoint](workflows/repository-checkpoint.md) | Review pending changes, run relevant checks, or publish a verified checkpoint. |
 | [Numerical experiment](workflows/numerical-experiment.md) | Reproduce a result or compare numerical methods under a shared protocol. |
 | [Research write-up](workflows/research-writeup.md) | Turn finished experiments or derivations into a note, report, or paper (Typst by default), with every finding tied to checked evidence. |
+| [Scientific poster](workflows/scientific-poster.md) | Prepare a research poster and verify its final dimensions and evidence. |
+| [Scientific presentation](workflows/scientific-presentation.md) | Build a timed talk with speaker notes and checked claims. |
 | [Exam grader](workflows/exam-grader.md) | Sit a past or practice exam cold, have fresh graders mark it blind against the official solution, and turn misses into spaced re-attempts. |
 | [Experiment record](templates/experiment-record.md) | Record enough detail to rerun an experiment and interpret its outcome. |
 | [Claim ledger](templates/claim-ledger.csv) | List the findings a write-up states, with their evidence and the check behind each. |
@@ -52,6 +54,8 @@ Then invoke a workflow:
 ```text
 /numerical-experiment compare plain and antithetic Monte Carlo on the test integral
 /repository-checkpoint the changes for the sampler comparison
+/scientific-poster A0 portrait from the verified regression results
+/scientific-presentation 10-minute group talk including 2 minutes for questions
 /research-writeup a 3-page Typst note for my advisor on the sampler comparison
 /exam-grader CS 177 2025 practice final
 ```
@@ -101,7 +105,7 @@ Add skill → Upload from your computer**. If ChatGPT cannot access the bundled
 Python files directly, the skills include Markdown copies with hashes for
 reconstructing the same scripts in the execution sandbox.
 
-Explicitly request one of the four skill names. In Codex, select it with the
+Explicitly request one of the six skill names. In Codex, select it with the
 `$` skill picker. For example, “Use the numerical-experiment skill to compare
 plain and antithetic Monte Carlo on this integral.” Make the target project
 files available in ChatGPT before invoking a workflow. Git operations, Typst
