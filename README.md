@@ -43,6 +43,7 @@ The Markdown under `workflows/`, `references/` and `templates/` is the single so
 | `scripts/checkpoint.py` | Read-only report of a repository's pending changes, with flags for likely credentials and local artifacts. |
 | `.claude/skills/*/SKILL.md` | Thin Claude Code entry points. They name the workflow to read and add no workflow logic. |
 | `.claude-plugin/plugin.json` | Lets the same skills load as a plugin. |
+| `.mcp.json` | MCP servers the plugin starts. See [MCP servers](#mcp-servers). |
 | `tests/` | Unit tests for the helpers and the entry points. |
 
 ## Use from Claude Code
@@ -83,6 +84,22 @@ claude --plugin-dir <agentic-workflows>
 ```
 
 All skills set `disable-model-invocation: true`, so they run only when you invoke them.
+
+## MCP servers
+
+`.mcp.json` adds one MCP server to the plugin:
+
+| Server | What it does |
+| --- | --- |
+| `uci-soc` | Reads UCI's official Schedule of Classes, General Catalogue and enforced-prerequisite pages: open sections, seats, waitlists, finals, schedule clashes. Source: the private repo `philosolog/uci-soc-mcp`, branch `tas-382`. |
+
+It loads when the checkout is used as a plugin (`claude --plugin-dir <agentic-workflows>`), or when Claude Code is started inside this checkout. `--add-dir` loads skills only, not MCP servers. The server runs through `uvx`, which fetches the repo with your Git credentials, so you need [uv](https://docs.astral.sh/uv/) and read access to `philosolog/uci-soc-mcp`. To check it against UCI's live sites:
+
+```sh
+uvx --from git+https://github.com/philosolog/uci-soc-mcp@tas-382 uci-soc-mcp --selfcheck
+```
+
+The Codex and ChatGPT package does not include MCP servers.
 
 ## Use from Codex or ChatGPT
 

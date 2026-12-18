@@ -82,6 +82,14 @@ class EntryPointTest(unittest.TestCase):
             for target in re.findall(r"\]\(([^)#:]+)\)", md.read_text()):
                 self.assertTrue((md.parent / target).exists(), f"{md.name}: broken link {target}")
 
+    def test_mcp_servers(self):
+        servers = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]
+        uci = servers["uci-soc"]
+        self.assertEqual(uci["command"], "uvx")
+        source = uci["args"][uci["args"].index("--from") + 1]
+        self.assertTrue(source.startswith("git+https://github.com/philosolog/uci-soc-mcp@"), source)
+        self.assertEqual(uci["args"][-1], "uci-soc-mcp")
+
     def test_plugin_manifest(self):
         manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
         self.assertEqual(manifest["name"], "agentic-workflows")

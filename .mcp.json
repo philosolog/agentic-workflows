@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "uci-soc": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/philosolog/uci-soc-mcp@tas-382",
+        "uci-soc-mcp"
+      ]
+    }
+  }
+}
