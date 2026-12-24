@@ -25,7 +25,7 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual([p.name for p in skills],
                          sorted(self.STAGES))
         for skill in skills:
-            text = (skill / "SKILL.md").read_text()
+            text = (skill / "SKILL.md").read_text(encoding="utf-8")
             meta = frontmatter(text)
             self.assertEqual(meta["name"], skill.name)
             self.assertTrue(meta["description"])
@@ -61,7 +61,7 @@ class EntryPointTest(unittest.TestCase):
         workflows = sorted(p.stem for p in (ROOT / "workflows").glob("*.md"))
         self.assertEqual(workflows, sorted(self.STAGES))
         for name, expected in self.STAGES.items():
-            text = (ROOT / "workflows" / f"{name}.md").read_text()
+            text = (ROOT / "workflows" / f"{name}.md").read_text(encoding="utf-8")
             stages = re.split(r"^## ", text, flags=re.M)[1:]
             self.assertTrue(stages, name)
             if expected is not None:
@@ -79,19 +79,20 @@ class EntryPointTest(unittest.TestCase):
 
     def test_relative_links_resolve(self):
         for md in list(ROOT.glob("*.md")) + list(ROOT.glob("*/*.md")):
-            for target in re.findall(r"\]\(([^)#:]+)\)", md.read_text()):
+            for target in re.findall(r"\]\(([^)#:]+)\)", md.read_text(encoding="utf-8")):
                 self.assertTrue((md.parent / target).exists(), f"{md.name}: broken link {target}")
 
     def test_mcp_servers(self):
-        servers = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]
+        servers = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
         uci = servers["uci-soc"]
         self.assertEqual(uci["command"], "uvx")
         source = uci["args"][uci["args"].index("--from") + 1]
         self.assertTrue(source.startswith("git+https://github.com/philosolog/uci-soc-mcp@"), source)
+        self.assertRegex(source, r"@[0-9a-f]{40}$", "pin a commit: a branch can change under you")
         self.assertEqual(uci["args"][-1], "uci-soc-mcp")
 
     def test_plugin_manifest(self):
-        manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+        manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "agentic-workflows")
         self.assertTrue((ROOT / manifest["skills"]).is_dir())
 

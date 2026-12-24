@@ -91,12 +91,12 @@ All skills set `disable-model-invocation: true`, so they run only when you invok
 
 | Server | What it does |
 | --- | --- |
-| `uci-soc` | Reads UCI's official Schedule of Classes, General Catalogue and enforced-prerequisite pages: open sections, seats, waitlists, finals, schedule clashes. Source: the private repo `philosolog/uci-soc-mcp`, branch `tas-382`. |
+| `uci-soc` | Reads UCI's official Schedule of Classes, General Catalogue and enforced-prerequisite pages: open sections, seats, waitlists, finals, schedule clashes. Source: the private repo `philosolog/uci-soc-mcp`, pinned to a commit in `.mcp.json`. |
 
 It loads when the checkout is used as a plugin (`claude --plugin-dir <agentic-workflows>`), or when Claude Code is started inside this checkout. `--add-dir` loads skills only, not MCP servers. The server runs through `uvx`, which fetches the repo with your Git credentials, so you need [uv](https://docs.astral.sh/uv/) and read access to `philosolog/uci-soc-mcp`. To check it against UCI's live sites:
 
 ```sh
-uvx --from git+https://github.com/philosolog/uci-soc-mcp@tas-382 uci-soc-mcp --selfcheck
+uvx --from git+https://github.com/philosolog/uci-soc-mcp@7c14a6f47ab3c59dff02b56fd58d3b36d5a2ca7d uci-soc-mcp --selfcheck
 ```
 
 The Codex and ChatGPT package does not include MCP servers.
@@ -112,7 +112,8 @@ python3 scripts/package_openai.py
 The command writes a local plugin and plugin ZIP under `.openai-package/`,
 plus individual upload archives under `.openai-package/skills/`.
 Each skill bundles the canonical playbook, so the installed copy works without
-access to this private repository. Rebuild after changing the playbook.
+access to this private repository. Only files Git tracks are bundled. Rebuild
+after changing the playbook.
 
 For Codex CLI, run these commands from the playbook checkout, then start a new
 session in the target project:
@@ -144,7 +145,7 @@ Point the agent at the workflow file and tell it where the helpers are:
 
 > Read `<agentic-workflows>/workflows/numerical-experiment.md` and follow it in this project. Run the helper as `python3 <agentic-workflows>/scripts/trials.py`. Keep all outputs in this project and do not commit.
 
-The helpers use only the Python 3 standard library (tested with Python 3.11 to 3.13). Run them from the target project's root:
+The helpers use only the Python 3 standard library (tested with Python 3.11 to 3.14). Run them from the target project's root. On Windows, where `python3` may be missing or open the Microsoft Store, use `py -3` or `python` instead, also inside a plan's `command`:
 
 ```sh
 python3 <agentic-workflows>/scripts/trials.py --help
