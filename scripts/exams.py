@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import re
 import statistics
 import sys
@@ -50,7 +51,10 @@ STATUSES = ("open", "retired")
 CONFIRMED_RE = re.compile(r"^\s*confirmed:\s*yes\s*$", re.I | re.M)
 # Words that tell a grader how the student feels about an answer.
 LEAK_RE = re.compile(r"\b(confiden\w*|i think|not sure|unsure|probably (?:right|wrong)|"
-                     r"i(?:'m| am) sure|pretty sure|guess(?:ed|ing)?)\b", re.I)
+                     r"i(?:['\u2019]m| am) sure|pretty sure|guess(?:ed|ing)?)\b", re.I)
+# Statistics terms that contain "confidence" but say nothing about the student.
+STATS_RE = re.compile(r"\bconfidence[ -](?:intervals?|regions?|bands?|bounds?|limits?|sets?|coefficients?)\b|"
+                      r"\d\s*\\?%\s+confidence\s+levels?\b", re.I)
 CONF_BINS = ((0, 20), (20, 40), (40, 60), (60, 80), (80, 101))
 
 
@@ -61,7 +65,7 @@ class InputError(Exception):
 def read_csv(path: Path, columns: list[str]) -> list[dict]:
     if not path.is_file():
         raise InputError(f"no file at {path}")
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         missing = [c for c in columns if c not in (reader.fieldnames or [])]
         if missing:
@@ -77,9 +81,12 @@ def read_csv(path: Path, columns: list[str]) -> list[dict]:
 
 def number(value: str, where: str, field: str) -> float:
     try:
-        return float(value)
+        result = float(value)
     except ValueError:
-        raise InputError(f"{where}: {field} {value!r} is not a number") from None
+        result = math.nan
+    if not math.isfinite(result):
+        raise InputError(f"{where}: {field} {value!r} is not a number")
+    return result
 
 
 def load_meta(exam: Path, need_attempt: bool = True) -> list[dict]:
@@ -107,10 +114,16 @@ def load_meta(exam: Path, need_attempt: bool = True) -> list[dict]:
 def load_grades(exam: Path, meta: list[dict]) -> dict[str, list[dict]]:
     points = {m["problem"]: m["points"] for m in meta}
     by_problem: dict[str, list[dict]] = {p: [] for p in points}
+    seen = set()
     for row in read_csv(exam / "grades.csv", GRADE_COLUMNS):
         where = f"grades.csv:{row['_line']}"
         if row["problem"] not in points:
             raise InputError(f"{where}: problem {row['problem']!r} is not in meta.csv")
+        grader = row["grader"].lower()
+        if grader != "me" and (row["problem"], grader) in seen:
+            raise InputError(f"{where}: second row for grader {row['grader']!r} on {row['problem']}; "
+                             "keep one row per grader")
+        seen.add((row["problem"], grader))
         row["score"] = number(row["score"], where, "score")
         if not 0 <= row["score"] <= points[row["problem"]]:
             raise InputError(f"{where}: score {row['score']:g} is outside 0..{points[row['problem']]:g}")
@@ -160,7 +173,7 @@ def cmd_status(args) -> int:
     for m in meta:
         p = m["problem"]
         answer = exam / "answers" / f"{p}.md"
-        confirmed = answer.is_file() and bool(CONFIRMED_RE.search(answer.read_text(encoding="utf-8")))
+        confirmed = answer.is_file() and bool(CONFIRMED_RE.search(answer.read_text(encoding="utf-8-sig")))
         cells = {"statement": (exam / "problems" / f"{p}.md").is_file(),
                  "attempt": m["confidence"] is not None and bool(m["minutes"]),
                  "confirmed": confirmed,
@@ -178,12 +191,12 @@ def cmd_packet(args) -> int:
             raise InputError(f"no file at {path}")
     if not PROMPT.is_file():
         raise InputError(f"grader prompt missing at {PROMPT}")
-    answer = files["answers"].read_text(encoding="utf-8")
+    answer = files["answers"].read_text(encoding="utf-8-sig")
     problems = []
     if not CONFIRMED_RE.search(answer):
         problems.append(f"answers/{p}.md: transcription not confirmed (add a line 'confirmed: yes')")
     for n, line in enumerate(answer.splitlines(), start=1):
-        if LEAK_RE.search(line):
+        if LEAK_RE.search(STATS_RE.sub("", line)):
             problems.append(f"answers/{p}.md:{n}: tells the grader how sure the student is: {line.strip()}")
     if problems:
         for msg in problems:
@@ -192,9 +205,9 @@ def cmd_packet(args) -> int:
         return 1
     answer = CONFIRMED_RE.sub("", answer).strip()
     packet = (PROMPT.read_text(encoding="utf-8").strip()
-              + f"\n\n## Problem {p}\n\n" + files["problems"].read_text(encoding="utf-8").strip()
+              + f"\n\n## Problem {p}\n\n" + files["problems"].read_text(encoding="utf-8-sig").strip()
               + "\n\n## Official solution and marking scheme\n\n"
-              + files["key"].read_text(encoding="utf-8").strip()
+              + files["key"].read_text(encoding="utf-8-sig").strip()
               + "\n\n## Answer to grade\n\n" + answer + "\n")
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -243,13 +256,17 @@ def cmd_tally(args) -> int:
 
 
 def cmd_calibration(args) -> int:
-    pairs = []
+    pairs, unsettled = [], 0
     for exam in args.exam:
         for r in tally(Path(exam), args.spread):
-            if r["final"] is not None:
+            if r["flags"] and not r["ruled"]:
+                unsettled += 1  # the median is not a grade until the student rules on it
+            else:
                 pairs.append((r["confidence"], 1.0 if r["final"] >= r["points"] else 0.0))
+    if unsettled:
+        print(f"left out {unsettled} problem(s) that still need your ruling; see tally")
     if not pairs:
-        raise InputError("no graded problems")
+        raise InputError("no settled grades")
     print("confidence  problems  stated  full credit")
     for lo, hi in CONF_BINS:
         group = [(c, y) for c, y in pairs if lo <= c < hi]
@@ -342,11 +359,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe defaults to a legacy code page
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
     except InputError as exc:
         print(f"input error: {exc}", file=sys.stderr)
+        return 2
+    except UnicodeDecodeError:
+        print("input error: a file is not UTF-8 text; save it as UTF-8", file=sys.stderr)
         return 2
 
 

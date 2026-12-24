@@ -59,7 +59,7 @@ Records are written to a temporary file, flushed, and renamed into place, so a r
 | `stale` | Record whose fingerprint no longer matches the plan | Refuses to start |
 | `corrupt` | Record that is unreadable or names another trial | Refuses to start |
 
-Resuming is rerunning the same command. An interrupted trial has no record, so it is pending. Only one runner may use a runs directory at a time: `run` holds `runs/.lock` while it works. If a runner was killed and the lock remains, delete the lock file after confirming no runner is active.
+Resuming is rerunning the same command. An interrupted trial has no record, so it is pending. On a case-insensitive disk (the default on Windows and macOS), `run` also refuses a plan with trial ids that differ only in case, because they would share one record file. Only one runner may use a runs directory at a time: `run` holds `runs/.lock` while it works. If a runner was killed and the lock remains, delete the lock file after confirming no runner is active.
 
 Records in the runs directory that the plan does not list are reported as orphans by `status` and `check`.
 

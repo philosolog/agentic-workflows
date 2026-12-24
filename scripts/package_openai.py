@@ -3,13 +3,45 @@
 import argparse
 import hashlib
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = ROOT / ".openai-package"
-POLICY = "policy:\n  products: [CHAT, CODEX]\n  allow_implicit_invocation: false\n"
+# Codex ignores the whole file, and so allows implicit invocation, if any value here is unknown to it.
+POLICY = "policy:\n  allow_implicit_invocation: false\n"
 HELPERS = ("checkpoint.py", "claims.py", "exams.py", "trials.py")
+
+
+def tracked_files():
+    """Paths Git tracks under ROOT, or None when ROOT is not a Git checkout."""
+    try:
+        listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return set(listing.decode("utf-8", errors="surrogateescape").split("\0")) - {""} or None
+
+
+def read_resources(paths):
+    """Read the files to bundle. The archive gets uploaded, so leave out anything not checked in."""
+    tracked, resources = tracked_files(), {}
+    for path in paths:
+        relative = path.relative_to(ROOT).as_posix()
+        if ROOT not in path.resolve().parents:
+            sys.exit(f"refusing to package {relative}: it links to a file outside this repository")
+        if tracked is not None and relative not in tracked:
+            print(f"skipped {relative}: not tracked by Git (git add it to package it)", file=sys.stderr)
+            continue
+        # A Windows checkout may have CRLF; the hashes must match what ChatGPT writes back with LF.
+        resources[relative] = path.read_bytes().replace(b"\r\n", b"\n")
+    return resources
+
+
+def workflow_names(files):
+    return sorted({path.split("/")[1] for path in files if path.startswith("skills/")})
 
 
 def package_files():
@@ -17,7 +49,7 @@ def package_files():
     manifest = {
         "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name": claude["name"],
-        "version": "0.1.1",
+        "version": "0.1.2",
         "description": "Private workflows for repository checkpoints, numerical experiments, research write-ups, posters, talks, manuscript planning, editing, Git messages, tmux, uv, and practice-exam grading.",
     }
     files = {"plugin.json": json.dumps(manifest, indent=2).encode() + b"\n"}
@@ -28,14 +60,13 @@ def package_files():
         *sorted((ROOT / "templates").glob("*.csv")),
         *(ROOT / "scripts" / helper for helper in HELPERS),
     ]
-    resources = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in resources}
+    resources = read_resources(resources)
     helper_links = "\n".join(
         f"- [{helper}]({helper}.md) "
         f"(SHA-256: `{hashlib.sha256(resources[f'scripts/{helper}']).hexdigest()}`)"
         for helper in HELPERS
     )
-    for workflow in sorted((ROOT / "workflows").glob("*.md")):
-        name = workflow.stem
+    for name in [Path(p).stem for p in resources if p.startswith("workflows/")]:
         skill = f"skills/{name}"
         source = ROOT / ".claude/skills" / name / "SKILL.md"
         description = next(
@@ -106,14 +137,16 @@ def main():
     name, files = package_files()
     archive = args.zip or PACKAGE_DIR / f"{name}.zip"
     package = PACKAGE_DIR / name
+    for generated in (package, PACKAGE_DIR / "skills"):  # drop skills whose workflow is gone
+        if generated.exists():
+            shutil.rmtree(generated)
     for relative, content in files.items():
         destination = package / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
 
     write_archive(archive, files)
-    for workflow in sorted((ROOT / "workflows").glob("*.md")):
-        skill = workflow.stem
+    for skill in workflow_names(files):
         prefix = f"skills/{skill}/"
         skill_files = {
             path.removeprefix("skills/"): content

@@ -164,6 +164,42 @@ class ExamsTest(unittest.TestCase):
         out = run("errors", str(log), "--due", "soon", cwd=self.dir)
         self.assertEqual(out.returncode, 2)
 
+    def test_packet_to_stdout_keeps_math_symbols(self):
+        (self.exam / "problems" / "P1.md").write_text("Is \u222b f \u2264 1?\n", encoding="utf-8")
+        self.answer("Yes.\nconfirmed: yes\n")
+        out = subprocess.run([sys.executable, str(EXAMS), "packet", "exam", "P1"], cwd=self.dir, capture_output=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("\u222b f \u2264 1", out.stdout.decode("utf-8"))
+
+    def test_leak_check_curly_apostrophe_and_statistics_terms(self):
+        for text, code in (("I\u2019m sure it is 4.", 1), ("I am 95% confident.", 1),
+                           ("My confidence level is high.", 1),
+                           ("The 95% confidence interval is [1, 2].", 0),
+                           ("At the 95% confidence level we reject.", 0)):
+            (self.exam / "answers" / "P1.md").write_text(text + "\nconfirmed: yes\n", encoding="utf-8")
+            self.assertEqual(run("packet", "exam", "P1", cwd=self.dir).returncode, code, text)
+
+    def test_one_grader_cannot_count_twice(self):
+        self.meta("P1,10,90,5\n")
+        self.grades("P1,g1,10,CORRECT,\nP1,g1,10,CORRECT,\nP1,G1,10,CORRECT,\n")
+        out = run("tally", "exam", cwd=self.dir)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("second row for grader", out.stderr)
+
+    def test_calibration_leaves_out_unsettled_grades(self):
+        self.meta("P1,10,90,5\nP2,10,90,5\n")
+        self.grades("P1,g1,10,UNCLEAR,\nP1,g2,2,WRONG,\nP1,g3,10,CORRECT,\nP2,me,4,PARTIAL,\n")
+        out = run("calibration", "exam", cwd=self.dir)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("left out 1 problem(s)", out.stdout)
+        self.assertIn("Brier score 0.810 over 1 problem(s)", out.stdout)
+
+    def test_meta_saved_by_excel_and_non_finite_points(self):
+        (self.exam / "meta.csv").write_text("problem,points,confidence,minutes\nP1,10,90,5\n", encoding="utf-8-sig")
+        self.assertEqual(run("status", "exam", cwd=self.dir).returncode, 0)
+        self.meta("P1,nan,90,5\n")
+        self.assertEqual(run("status", "exam", cwd=self.dir).returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

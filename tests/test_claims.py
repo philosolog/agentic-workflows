@@ -105,6 +105,33 @@ class ClaimsTest(unittest.TestCase):
         out = run("check", str(ROOT / "templates" / "claim-ledger.csv"), cwd=self.dir)
         self.assertEqual(out.returncode, 0, out.stdout)
 
+    def test_evidence_must_be_a_path_inside_the_project(self):
+        project = self.dir / "project"
+        project.mkdir()
+        (self.dir / "outside.md").write_text("x\n")
+        for evidence, message in (("../outside.md", "outside the project"),
+                                  ((self.dir / "outside.md").as_posix(), "outside the project"),
+                                  ("#table", "names no file"), (".", "names no file")):
+            (project / "claims.csv").write_text(HEADER + f"C1,A,s,{evidence},r,supported,\n")
+            out = run("check", "claims.csv", cwd=project)
+            self.assertEqual(out.returncode, 1, evidence)
+            self.assertIn(message, out.stdout)
+
+    def test_semicolon_between_cited_claims(self):
+        self.write("C1,A,s,exp/summary.md,r,supported,\nC2,B,,,,rejected,\n", "Text. // claims: C1; C2\n")
+        out = run("check", "claims.csv", "--doc", "main.typ", cwd=self.dir)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("cites C2, whose status is rejected", out.stdout)
+
+    def test_ledger_saved_by_excel(self):
+        row = "C1,Caf\u00e9,s,exp/summary.md,r,supported,\n"
+        self.ledger.write_text(HEADER + row, encoding="utf-8-sig")
+        self.assertEqual(run("check", "claims.csv", cwd=self.dir).returncode, 0)
+        self.ledger.write_text(HEADER + row, encoding="cp1252")
+        out = run("check", "claims.csv", cwd=self.dir)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("not UTF-8", out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

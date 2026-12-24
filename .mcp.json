@@ -4,7 +4,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/philosolog/uci-soc-mcp@tas-382",
+        "git+https://github.com/philosolog/uci-soc-mcp@7c14a6f47ab3c59dff02b56fd58d3b36d5a2ca7d",
         "uci-soc-mcp"
       ]
     }

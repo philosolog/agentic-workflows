@@ -32,7 +32,7 @@ from pathlib import Path
 COLUMNS = ["id", "claim", "scope", "evidence", "check", "status", "notes"]
 STATUSES = ("proposed", "supported", "rejected", "unresolved")
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
-CITE_RE = re.compile(r"(?://|%)\s*claims?:\s*([A-Za-z0-9._,\s-]+)")
+CITE_RE = re.compile(r"(?://|%)\s*claims?:\s*([A-Za-z0-9._,;\s-]+)")
 
 
 class LedgerError(Exception):
@@ -42,7 +42,7 @@ class LedgerError(Exception):
 def load_ledger(path: Path) -> list[dict]:
     if not path.is_file():
         raise LedgerError(f"no ledger at {path}")
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         missing = [c for c in COLUMNS[:6] if c not in (reader.fieldnames or [])]
         if missing:
@@ -72,7 +72,7 @@ def citations(doc: Path) -> dict[str, list[int]]:
     found: dict[str, list[int]] = {}
     for n, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), start=1):
         for m in CITE_RE.finditer(line):
-            for cid in re.split(r"[,\s]+", m.group(1).strip()):
+            for cid in re.split(r"[,;\s]+", m.group(1).strip()):
                 if cid:
                     found.setdefault(cid, []).append(n)
     return found
@@ -101,9 +101,13 @@ def check(ledger: Path, root: Path, docs: list[Path], strict: bool) -> tuple[lis
             evidence = split_evidence(row["evidence"])
             if not evidence:
                 problems.append(f"{where}: {cid} is supported but lists no evidence")
-            for rel, _ in evidence:
-                target = (root / rel)
-                if not target.exists():
+            for rel, anchor in evidence:
+                target = (root / rel).resolve()
+                if target == root.resolve():
+                    problems.append(f"{where}: {cid} evidence names no file: {rel or '#' + anchor}")
+                elif root.resolve() not in target.parents:
+                    problems.append(f"{where}: {cid} evidence is outside the project: {rel}")
+                elif not target.exists():
                     problems.append(f"{where}: {cid} evidence not found: {rel}")
             if not row["check"]:
                 problems.append(f"{where}: {cid} is supported but says nothing in 'check' "
@@ -184,11 +188,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe defaults to a legacy code page
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
     except LedgerError as exc:
         print(f"ledger error: {exc}", file=sys.stderr)
+        return 2
+    except UnicodeDecodeError:
+        print("ledger error: the ledger or a document is not UTF-8 text; save it as UTF-8", file=sys.stderr)
         return 2
 
 
