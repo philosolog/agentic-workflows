@@ -1,6 +1,7 @@
 """Tests for scripts/checkpoint.py. Run: python3 -m unittest discover -s tests"""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -102,6 +103,52 @@ class CheckpointTest(unittest.TestCase):
     def test_not_a_repo(self):
         res = report(Path(self.tmp.name))
         self.assertEqual(res.returncode, 2)
+
+    def test_scans_staged_version_and_awkward_files(self):
+        secret = "ghp_" + "a" * 36
+        (self.repo / "staged.txt").write_text(secret)
+        git(self.repo, "add", "staged.txt")
+        (self.repo / "staged.txt").write_text("clean\n")
+        (self.repo / "gone.txt").write_text(secret)
+        git(self.repo, "add", "gone.txt")
+        (self.repo / "gone.txt").unlink()
+        (self.repo / "cl\u00e9.txt").write_text(secret)
+        (self.repo / "utf16.txt").write_text(secret, encoding="utf-16")
+        (self.repo / "long.txt").write_text("x\n" * 600_000 + secret)
+        res = report(self.repo, "--json")
+        flagged = json.loads(res.stdout)["flagged"]
+        self.assertEqual(set(flagged), {"staged.txt", "gone.txt", "cl\u00e9.txt", "utf16.txt", "long.txt"})
+        self.assertIn("of the staged version", flagged["staged.txt"][0])
+        self.assertNotIn(secret, res.stdout)
+        self.assertEqual(report(self.repo).returncode, 0)
+
+    def test_more_credential_shapes(self):
+        # Built in pieces so this test file does not itself look like it holds secrets.
+        value = "z" * 12
+        texts = {"a.py": "DB_PASS" + f"WORD = '{value}'", "b.json": '{"pass' + f'word": "{value}"' + "}",
+                 "c.py": "AWS_SEC" + f"RET_ACCESS_KEY = '{value}'", "d.sh": "export API_TO" + f"KEN={value}",
+                 "e.txt": "AS" + "IA" + "A" * 16, "f.txt": "-----BEGIN PGP PRIVATE " + "KEY BLOCK-----",
+                 "g.txt": "postgres://user" + f":{value}@example.invalid/db", "prod.env": "A=1"}
+        for name, text in texts.items():
+            (self.repo / name).write_text(text + "\n")
+        (self.repo / "fine.py").write_text("token = get_token()\ntokenizer = 'bert-base-uncased'\n"
+                                           "url = 'https://example.invalid:8080/a@b'\n")
+        res = report(self.repo, "--json")
+        r = json.loads(res.stdout)
+        self.assertEqual(set(r["flagged"]), set(texts))
+        self.assertEqual(r["ready_after_review"], ["fine.py"])
+        self.assertNotIn(value, res.stdout)
+
+    def test_report_leaves_the_index_file_alone(self):
+        os.utime(self.repo / "tracked.py", (1_000_000_000, 1_000_000_000))  # makes `git status` want a refresh
+        index = self.repo / ".git" / "index"
+        before = index.read_bytes()
+        self.assertEqual(report(self.repo).returncode, 0)
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_redacts_a_password_that_contains_an_at_sign(self):
+        git(self.repo, "remote", "add", "origin", "https://user:p@ss@example.invalid/r.git")
+        self.assertIn("https://<redacted>@example.invalid", report(self.repo).stdout)
 
 
 if __name__ == "__main__":
