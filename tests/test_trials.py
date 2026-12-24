@@ -1,11 +1,14 @@
 """Tests for scripts/trials.py. Run: python3 -m unittest discover -s tests"""
 
 import hashlib
+import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -29,10 +32,16 @@ EXP = textwrap.dedent("""
 
 
 def run(*args, cwd, env=None):
-    import os
     full_env = dict(os.environ, **(env or {}))
     return subprocess.run([sys.executable, str(TRIALS), *args], cwd=cwd, capture_output=True,
                           text=True, env=full_env)
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("trials_under_test", TRIALS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def sha(path: Path) -> str:
@@ -153,7 +162,7 @@ class TrialsTest(unittest.TestCase):
     def test_env_snapshot_records_interpreter_and_missing_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "environment.json"
-            (Path(tmp) / "uv.lock").write_text("lock\n")
+            (Path(tmp) / "uv.lock").write_bytes(b"lock\n")
             proc = subprocess.run([sys.executable, str(TRIALS), "env", "--package",
                                    "aw-no-such-package,pip", "--tool", "aw-no-such-tool",
                                    "--cwd", tmp, "--out", str(out)],
@@ -169,6 +178,108 @@ class TrialsTest(unittest.TestCase):
             self.assertEqual(snap["lockfiles"]["uv.lock"],
                              "sha256:" + hashlib.sha256(b"lock\n").hexdigest())
             self.assertIn("not installed", proc.stderr)
+
+    def make_plan(self, name, code, trials, **extra):
+        path = self.dir / name / "plan.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"command": [sys.executable, "-c", code], "trials": trials, **extra}))
+        return path
+
+    def records(self, plan):
+        return {p.stem: json.loads(p.read_text()) for p in (plan.parent / "runs").glob("*.json")}
+
+    def test_undecodable_output_does_not_stop_the_runner(self):
+        code = "import sys; sys.stdout.buffer.write(b'\\x81\\x9d\\n{{\"a\": 1}}\\n')"
+        plan = self.make_plan("bytes", code, [{"trial_id": "x", "seed": 0}, {"trial_id": "y", "seed": 1}])
+        res = run("run", str(plan), cwd=self.dir)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual([r["metrics"] for r in self.records(plan).values()], [{"a": 1}, {"a": 1}])
+
+    def test_command_that_cannot_start_and_huge_metric_are_failed_trials(self):
+        script = self.dir / "not-executable"
+        script.write_text("text\n")
+        plan = self.make_plan("start", "", [{"trial_id": "x", "seed": 0}], command=[str(script)])
+        self.assertEqual(run("run", str(plan), cwd=self.dir).returncode, 1)
+        self.assertEqual(self.records(plan)["x"]["status"], "failed")
+        plan = self.make_plan("huge", "print('{{\"a\": 1' + '0' * 400 + '}}')", [{"trial_id": "x", "seed": 0}])
+        self.assertEqual(run("run", str(plan), cwd=self.dir).returncode, 1)
+        self.assertIn("non-finite", self.records(plan)["x"]["error"])
+
+    def test_missing_cwd_is_refused_without_records(self):
+        res = run("run", str(self.plan), "--cwd", "nowhere", cwd=self.dir)
+        self.assertEqual(res.returncode, 2)
+        self.assertFalse(self.runs.exists())
+
+    def test_timeout_also_stops_child_processes(self):
+        child = "import time; time.sleep(6); open('late.txt', 'w')"
+        code = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+        plan = self.make_plan("tree", code, [{"trial_id": "x", "seed": 0}], timeout_s=1)
+        started = time.monotonic()
+        self.assertEqual(run("run", str(plan), cwd=self.dir).returncode, 1)
+        self.assertLess(time.monotonic() - started, 5.5)
+        self.assertIn("timeout after 1 s", self.records(plan)["x"]["error"])
+        time.sleep(max(0, 8 - (time.monotonic() - started)))
+        self.assertFalse((self.dir / "late.txt").exists())
+
+    def test_descendants_from_a_process_listing(self):
+        listing = "  1 0\n 10 1\n 11 10\n 12 11\n 13 1\nbad line here\n"
+        self.assertEqual(sorted(load_module().descendants(listing, 10)), [11, 12])
+
+    def test_ids_that_share_a_file_are_refused(self):
+        plan = self.make_plan("case", "print('{{\"a\": 1}}')",
+                              [{"trial_id": "m-A", "seed": 0}, {"trial_id": "m-a", "seed": 0}])
+        res = run("run", str(plan), cwd=self.dir)
+        if (plan.parent / "PLAN.JSON").exists():  # case-insensitive disk
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("would share one record file", res.stderr)
+            self.assertEqual(self.records(plan), {})
+            self.assertFalse((plan.parent / "runs" / ".lock").exists())
+        else:
+            self.assertEqual(len(self.records(plan)), 2)
+
+    def test_records_finished_before_the_lock_are_not_rerun(self):
+        trials = load_module()
+        real, seen = trials.classify, []
+
+        def classify(plan, runs):
+            result = real(plan, runs)
+            if not seen:  # another runner finishes a trial between the scan and the lock
+                seen.append(trials.run_trial(plan, plan["trials"][0], runs, self.dir))
+            return result
+
+        trials.classify = classify
+        self.assertEqual(trials.main(["run", str(self.plan), "--cwd", str(self.dir)]), 2)
+        self.assertEqual(self.calls(), ["n-10_s0"])
+
+    def test_summary_with_optional_metric_and_parameter_named_like_a_statistic(self):
+        code = "import os; print('{{\"a\": 5}}' if os.environ['AW_SEED'] == '0' else '{{\"a\": 7, \"b\": 2}}')"
+        plan = self.make_plan("stats", code, [{"trial_id": "x", "seed": 0, "params": {"mean": 1}},
+                                              {"trial_id": "y", "seed": 1, "params": {"mean": 2}}])
+        self.assertEqual(run("run", str(plan), cwd=self.dir).returncode, 0)
+        res = run("summary", str(plan), "--format", "json", cwd=self.dir)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        rows = [(r["param.mean"], r["metric"], r["n_ok"], r["mean"]) for r in json.loads(res.stdout)]
+        self.assertEqual(rows, [("1", "a", 1, 5.0), ("1", "b", 0, None), ("2", "a", 1, 7.0), ("2", "b", 1, 2.0)])
+
+    def test_grid_handles_negative_values_and_keeps_a_good_plan(self):
+        out = self.dir / "neg.json"
+        args = ("grid", "--name", "n", "--command", '["x", "{v}"]', "--out", str(out))
+        self.assertEqual(run(*args, "--param", "v=-1,1,2", "--seeds", "0", cwd=self.dir).returncode, 0)
+        plan = json.loads(out.read_text())
+        self.assertEqual([(t["trial_id"], t["params"]["v"]) for t in plan["trials"]],
+                         [("v-1-v1_s0", -1), ("v-1-v2_s0", 1), ("v-2_s0", 2)])
+        before = out.read_text()
+        for bad in (("--param", "v=1,1", "--seeds", "0"), ("--param", "v=1", "--seeds", "0:x")):
+            self.assertEqual(run(*args, "--force", *bad, cwd=self.dir).returncode, 2, bad)
+            self.assertEqual(out.read_text(), before)
+
+    def test_plan_with_bom_and_bad_braces(self):
+        self.plan.write_text(self.plan.read_text(), encoding="utf-8-sig")
+        self.assertEqual(run("status", str(self.plan), cwd=self.dir).returncode, 0)
+        plan = self.make_plan("brace", "print({)", [{"trial_id": "x", "seed": 0}])
+        res = run("status", str(plan), cwd=self.dir)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("plan error", res.stderr)
 
 
 if __name__ == "__main__":

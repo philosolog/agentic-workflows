@@ -17,9 +17,11 @@ import datetime as dt
 import hashlib
 import io
 import json
+import locale
 import math
 import os
 import re
+import signal
 import statistics
 import string
 import subprocess
@@ -41,11 +43,15 @@ class PlanError(Exception):
 
 def load_plan(path: Path) -> dict:
     try:
-        plan = json.loads(Path(path).read_text(encoding="utf-8"))
+        plan = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         raise PlanError(f"plan not found: {path}") from None
     except json.JSONDecodeError as exc:
         raise PlanError(f"plan is not valid JSON: {path}: {exc}") from None
+    return validate_plan(plan)
+
+
+def validate_plan(plan) -> dict:
     if not isinstance(plan, dict):
         raise PlanError("plan must be a JSON object")
     command = plan.get("command")
@@ -96,11 +102,15 @@ def expand_command(plan: dict, trial: dict) -> list[str]:
     fields["seed"] = str(trial["seed"])
     argv = []
     for arg in plan["command"]:
-        names = [name for _, name, _, _ in string.Formatter().parse(arg) if name]
-        missing = [n for n in names if n not in fields]
-        if missing:
-            raise PlanError(f"trial {trial['trial_id']}: command uses unknown placeholder(s) {missing}")
-        argv.append(arg.format_map(fields))
+        try:
+            names = [name for _, name, _, _ in string.Formatter().parse(arg) if name]
+            missing = [n for n in names if n not in fields]
+            if missing:
+                raise PlanError(f"trial {trial['trial_id']}: command uses unknown placeholder(s) {missing}")
+            argv.append(arg.format_map(fields))
+        except (ValueError, LookupError, AttributeError, TypeError) as exc:
+            raise PlanError(f"trial {trial['trial_id']}: bad placeholder in {arg!r}: {exc} "
+                            "(write a literal brace as {{ or }})") from None
     return argv
 
 
@@ -123,7 +133,10 @@ def record_path(runs: Path, trial_id: str) -> Path:
 
 
 def is_finite_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 def classify(plan: dict, runs: Path) -> tuple[dict, dict, list]:
@@ -205,6 +218,68 @@ def parse_metrics(stdout: str, expected: list[str]):
     return metrics, None
 
 
+def decode_output(data: bytes | None) -> str:
+    """Decode trial output without ever failing: UTF-8 first, then the locale's encoding."""
+    data = data or b""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode(locale.getpreferredencoding(False), errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def descendants(listing: str, root: int) -> list[int]:
+    """Process ids below `root`, given `ps -A -o pid=,ppid=` output."""
+    children: dict[int, list[int]] = {}
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and all(x.isdigit() for x in fields):
+            children.setdefault(int(fields[1]), []).append(int(fields[0]))
+    found, queue = [], [root]
+    while queue:
+        below = children.get(queue.pop(), [])
+        found += below
+        queue += below
+    return found
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a trial and the processes it started (a wrapper such as `uv run` leaves a child behind)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout
+            for pid in descendants(listing, proc.pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:  # already gone
+                    pass
+    except OSError:  # no taskkill or ps here: the trial itself is still killed below
+        pass
+    proc.kill()
+
+
+def run_command(argv: list[str], cwd: Path, env: dict, timeout) -> tuple[str, str, int | None]:
+    """Return (stdout, stderr, returncode); the return code is None after a timeout."""
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    code = None
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        code = proc.returncode
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired as exc:  # something still holds the pipes open
+            out, err = exc.stdout, exc.stderr
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    return decode_output(out), decode_output(err), code
+
+
 def run_trial(plan: dict, trial: dict, runs: Path, cwd: Path) -> dict:
     tid = trial["trial_id"]
     argv = expand_command(plan, trial)
@@ -221,15 +296,13 @@ def run_trial(plan: dict, trial: dict, runs: Path, cwd: Path) -> dict:
     started, t0 = now_utc(), time.monotonic()
     stdout, stderr, returncode, error = "", "", None, None
     try:
-        proc = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True,
-                              timeout=plan.get("timeout_s"))
-        stdout, stderr, returncode = proc.stdout, proc.stderr, proc.returncode
-    except FileNotFoundError as exc:
-        error = f"command not found: {exc.filename}"
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        error = f"timeout after {plan.get('timeout_s')} s"
+        stdout, stderr, returncode = run_command(argv, cwd, env, plan.get("timeout_s"))
+        if returncode is None:
+            error = f"timeout after {plan.get('timeout_s')} s"
+    except FileNotFoundError:
+        error = f"command not found: {argv[0]}"
+    except OSError as exc:
+        error = f"cannot start {argv[0]}: {exc.strerror}"
     duration = time.monotonic() - t0
     metrics = {}
     if error is None:
@@ -295,6 +368,9 @@ def cmd_run(args) -> int:
     plan = load_plan(plan_path)
     runs = resolve_runs(args)
     cwd = Path(args.cwd) if args.cwd else Path.cwd()
+    if not cwd.is_dir():
+        print(f"no such working directory: {cwd}", file=sys.stderr)
+        return 2
     runs.mkdir(parents=True, exist_ok=True)
     states, _, orphans = classify(plan, runs)
     grouped = group_states(states)
@@ -336,6 +412,17 @@ def cmd_run(args) -> int:
     try:
         os.write(fd, f"{os.getpid()}\n".encode())
         os.close(fd)
+        if classify(plan, runs)[0] != states:
+            print("another runner changed the records just now; run the command again.", file=sys.stderr)
+            return 2
+        if (runs / ".LOCK").exists():  # case-insensitive disk, the default on Windows and macOS
+            by_file: dict[str, str] = {}
+            for tid in states:
+                other = by_file.setdefault(tid.lower(), tid)
+                if other != tid:
+                    print(f"refusing to run: {other} and {tid} would share one record file on this disk. "
+                          "Rename one of them.", file=sys.stderr)
+                    return 2
         for i, trial in enumerate(selected, 1):
             rec = run_trial(plan, trial, runs, cwd)
             note = "" if rec["status"] == "ok" else f": {rec['error']}"
@@ -476,15 +563,18 @@ def cmd_summary(args) -> int:
     groups: dict[tuple, list] = {}
     for row in rows:
         groups.setdefault(tuple(row[f"param.{p}"] for p in group_by), []).append(row)
+    stats = ["metric", "n_ok", "n_failed", "n_pending", "mean", "sd", "sem", "min", "median", "max"]
+    labels = [f"param.{p}" if p in stats else p for p in group_by]  # a parameter may be called "mean"
     table = []
     for key, members in groups.items():
         counts = {s: sum(r["state"] == s for r in members) for s in STATES}
         for m in chosen:
-            vals = [float(r[f"metric.{m}"]) for r in members if r["state"] == "ok"]
+            vals = [float(r[f"metric.{m}"]) for r in members
+                    if r["state"] == "ok" and r[f"metric.{m}"] != ""]
             n = len(vals)
             sd = statistics.stdev(vals) if n > 1 else None
             table.append({
-                **{p: v for p, v in zip(group_by, key)},
+                **{p: v for p, v in zip(labels, key)},
                 "metric": m, "n_ok": n, "n_failed": counts["failed"],
                 "n_pending": counts["pending"] + counts["stale"] + counts["corrupt"],
                 "mean": statistics.fmean(vals) if n else None, "sd": sd,
@@ -492,8 +582,7 @@ def cmd_summary(args) -> int:
                 "min": min(vals) if n else None, "median": statistics.median(vals) if n else None,
                 "max": max(vals) if n else None,
             })
-    cols = group_by + ["metric", "n_ok", "n_failed", "n_pending", "mean", "sd", "sem",
-                       "min", "median", "max"]
+    cols = labels + stats
     if args.format == "json":
         text = json.dumps(table, indent=2) + "\n"
     elif args.format == "csv":
@@ -511,7 +600,8 @@ def cmd_summary(args) -> int:
                  f"- Records: `{display_path(runs)}`",
                  "- Trials: " + ", ".join(f"{s} {len(totals[s])}" for s in STATES),
                  "- sd is the sample standard deviation; sem = sd / sqrt(n_ok). "
-                 "Failed and pending trials are excluded from the statistics.", "",
+                 "Failed and pending trials are excluded from the statistics. "
+                 "n_ok counts the ok trials that report the metric.", "",
                  "| " + " | ".join(cols) + " |", "|" + " --- |" * len(cols)]
         for row in table:
             cells = [_g(row[c]) if isinstance(row[c], float) or row[c] is None else str(row[c])
@@ -540,6 +630,17 @@ def _slug(value) -> str:
     return re.sub(r"[^A-Za-z0-9.]+", "-", _fmt_value(value)).strip("-") or "x"
 
 
+def _axis_slugs(values: list) -> list[str]:
+    """One slug per value. Values whose slugs collide, such as -1 and 1, get a numbered suffix."""
+    texts = [_fmt_value(v) for v in values]
+    slugs = [_slug(v) for v in values]
+    out = []
+    for text, slug in zip(texts, slugs):
+        same = list(dict.fromkeys(t for t, s in zip(texts, slugs) if s.lower() == slug.lower()))
+        out.append(slug if len(same) == 1 else f"{slug}-v{same.index(text) + 1}")
+    return out
+
+
 def cmd_grid(args) -> int:
     try:
         command = json.loads(args.command)
@@ -554,27 +655,32 @@ def cmd_grid(args) -> int:
             print(f"bad --param {spec!r}; use name=v1,v2", file=sys.stderr)
             return 2
         axes.append((name, [_parse_value(v) for v in values.split(",")]))
-    combos = [{}]
+    try:
+        seeds = _parse_seeds(args.seeds)
+    except ValueError:
+        print(f"bad --seeds {args.seeds!r}; use start:stop or a comma list of integers", file=sys.stderr)
+        return 2
+    combos = [({}, [])]
     for name, values in axes:
-        combos = [{**c, name: v} for c in combos for v in values]
+        slugs = [f"{_slug(name)}-{s}" for s in _axis_slugs(values)]
+        combos = [({**c, name: v}, parts + [s]) for c, parts in combos for v, s in zip(values, slugs)]
     trials = []
-    for params in combos:
-        for seed in _parse_seeds(args.seeds):
-            parts = [f"{_slug(k)}-{_slug(v)}" for k, v in params.items()] + [f"s{seed}"]
+    for params, param_parts in combos:
+        for seed in seeds:
+            parts = param_parts + [f"s{seed}"]
             trials.append({"trial_id": "_".join(parts), "seed": seed, "params": params})
     plan = {"name": args.name, "command": command, "expected_metrics": [m.strip() for e in (args.expect or []) for m in e.split(",") if m.strip()],
             "trials": trials}
     if args.timeout:
         plan["timeout_s"] = args.timeout
+    validate_plan(plan)  # before --force replaces a good plan
     text = json.dumps(plan, indent=2) + "\n"
     if args.out and Path(args.out).exists() and not args.force:
         print(f"{args.out} exists; pass --force to replace it", file=sys.stderr)
         return 2
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        tmp = Path(args.out)
-        tmp.write_text(text, encoding="utf-8")
-        load_plan(tmp)  # validate what was written
+        Path(args.out).write_text(text, encoding="utf-8")
         print(f"wrote {args.out} ({len(trials)} trials)", file=sys.stderr)
     else:
         sys.stdout.write(text)
@@ -704,6 +810,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe defaults to a legacy code page
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
