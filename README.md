@@ -147,7 +147,7 @@ To add a workflow, follow [Writing a new workflow](references/writing-workflows.
 
 ## Credits
 
-The research write-up workflow, the claim ledger, the commit-message guidance, the Python environment guidance, and the guide to writing workflows were prompted by ideas in [johanvx/agentic](https://github.com/johanvx/agentic). That repository has no license, so nothing is copied from it; the text and code here are original.
+The research write-up workflow, the claim ledger, the commit-message guidance, the Python environment guidance, and the guide to writing workflows were prompted by ideas in [johanvx/agentic](https://github.com/johanvx/agentic). Early versions of this repository contained a few passages that closely matched its wording. Those passages have been rewritten.
 
 ## License
 

@@ -23,7 +23,7 @@ Each stage lists its inputs, its output, and the check that lets the workflow ad
 1. Inspect tracked changes (`git diff`, `git diff --staged`) and untracked files. The report lists staged, modified, untracked, and conflicted paths, and folds directories with many files into one line; add `--full` to list every path.
 2. Review what will be staged for credentials and local artifacts. The report flags file names that look like credentials, secret-like strings (it names the pattern and line, never the value), local artifacts such as `__pycache__`, and large files. Treat flags as prompts to look, not as proof either way.
 3. Classify every changed or untracked path as in scope, out of scope, or needing the user's decision. Leave out-of-scope changes alone, including unrelated local edits.
-4. If the in-scope changes are more than one logical change, propose an ordered list of commits, each with its paths and subject line. [Commit messages and commit boundaries](../references/commit-messages.md) says how to tell and how to order them.
+4. If the in-scope changes serve several purposes, draft a commit plan: which paths go into which commit, in what order, and under which subject. [Commit messages and commit boundaries](../references/commit-messages.md) says how to tell and how to order them.
 
 **Output.** The report, plus the classification and, for several logical changes, the commit plan.
 

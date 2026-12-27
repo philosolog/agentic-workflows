@@ -71,7 +71,7 @@ Conventions used below:
 1. Run `trials run EXP/plan.json`. Each trial writes `EXP/runs/<trial_id>.json` atomically, plus a log and an artifact directory. These per-run records are the raw results; keep them.
 2. To resume after an interruption, run the same command again. Trials with an `ok` record are skipped and their files are not touched. Pending trials run. Failed trials rerun only with `--retry-failed`, after you understand the cause. A trial interrupted mid-run has no record and counts as pending.
 3. If `trials run` refuses because records are stale (the plan changed after they were written) or corrupt, stop. Restore the plan, or ask the user before moving those records aside. Never delete completed records to make a run go through.
-4. Record every failure and its cause in the record. When you find that an earlier output was wrong, add it to the record's Corrections section: the error, its cause, the affected outputs, and whether they were recomputed. Respect the stopping rule: do not add seeds or trials after seeing results unless the rule set in stage 1 says so.
+4. Record every failure and its cause in the record. When you find that an earlier output was wrong, add it to the record's Corrections section. Say what was wrong and why, list the files that relied on it, and mark each one as regenerated or still outdated. Respect the stopping rule: do not add seeds or trials after seeing results unless the rule set in stage 1 says so.
 
 **Output.** `EXP/runs/` with one record and one log per attempted trial.
 
