@@ -1,0 +1,11 @@
+{
+  "name": "philosolog-workflows",
+  "owner": { "name": "philosolog" },
+  "plugins": [
+    {
+      "name": "agentic-workflows",
+      "source": "./",
+      "description": "Reusable research and software workflows"
+    }
+  ]
+}
